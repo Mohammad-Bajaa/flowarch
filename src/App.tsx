@@ -19,7 +19,7 @@ function Routes() {
   const sandbox = /^\/sandbox\/?$/.test(location.pathname);
   const home = location.pathname === "/" || location.pathname === "/index.html";
   useEffect(() => {
-    document.title = `${home ? "Engineering case studies" : sandbox ? "Sandbox" : (scenario?.title ?? "Page not found")} — FlowArch`;
+    document.title = `${home ? "Home" : sandbox ? "Sandbox" : (scenario?.title ?? "Page not found")} | FlowArch`;
   }, [home, sandbox, scenario]);
   return (
     <Suspense
