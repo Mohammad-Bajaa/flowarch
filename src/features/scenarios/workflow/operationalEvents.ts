@@ -1,0 +1,102 @@
+import type { WorkflowDefinition, WorkflowStep } from "./model";
+
+const start: WorkflowStep[] = [
+  { nodeId: "create", edgeIds: [], context: { Event: "Not yet saved", Location: "Head Office · IT (example)", Departments: "None assigned", Email: "Not attempted" } },
+  { nodeId: "validate", edgeIds: ["validate-input"] },
+  { nodeId: "record", edgeIds: ["save-event"], context: { Event: "Pending" }, activity: "Creator · Registered example event OE-2026-00050" },
+  { nodeId: "creation-email", edgeIds: ["notify-creation"], context: { Email: "Creation notification sent" }, activity: "Application · Sent creation message with optional attachment" },
+  { nodeId: "risk-review", edgeIds: ["risk-review"] },
+];
+const assign: WorkflowStep[] = [
+  { nodeId: "assign", edgeIds: ["assign-yes"], context: { Event: "Under Review", Departments: "IT: awaiting · Finance: awaiting" }, activity: "Risk · Assigned IT and Finance; created separate department workflows" },
+  { nodeId: "request-email", edgeIds: ["request-action"], title: "Send a new-assignment request to IT", context: { Email: "IT request sent as a reply to creation" }, activity: "Application · Sent IT's new-assignment email" },
+  { nodeId: "request-email", edgeIds: [], title: "Send a separate new-assignment request to Finance", context: { Email: "Finance request sent as a reply to creation" }, activity: "Application · Sent Finance's new-assignment email; existing departments are not re-notified" },
+];
+const itAction: WorkflowStep[] = [
+  { nodeId: "action", edgeIds: ["department-action"], title: "IT submits its action", context: { Departments: "IT: Submitted · Finance: awaiting" }, activity: "IT employee · Saved action text, author and date" },
+  { nodeId: "action-email", edgeIds: ["notify-action"], title: "Notify IT's changed action", context: { Email: "IT action email replies to IT assignment" }, activity: "Application · Action has been taken successfully — IT" },
+];
+const financeAction: WorkflowStep[] = [
+  { nodeId: "action", edgeIds: ["department-action"], title: "Finance submits its action", context: { Departments: "IT: Submitted · Finance: Submitted" }, activity: "Finance employee · Saved action text, author and date" },
+  { nodeId: "action-email", edgeIds: ["notify-action"], title: "Notify Finance's changed action", context: { Email: "Finance action email replies to Finance assignment" }, activity: "Application · Action has been taken successfully — Finance" },
+];
+const close: WorkflowStep[] = [
+  { nodeId: "closed", edgeIds: ["close-yes"], context: { Event: "Closed" }, activity: "Authorized closer · Closed event; further editing blocked" },
+  { nodeId: "closure-email", edgeIds: ["notify-closure"], context: { Email: "Closure sent once; reply to creation" }, activity: "Application · Notified original recipients and all previously assigned departments" },
+];
+
+export const operationalEventsWorkflow: WorkflowDefinition = {
+  serviceBrand: "fmfb",
+  brandedLanes: ["system"],
+  title: "Operational event lifecycle",
+  recordLabel: "CURRENT EVENT · OE-2026-00050 (EXAMPLE)",
+  stateNote: "Event status, department workflow status and email delivery are separate. A failed email does not undo a saved operation. Selecting an action does not execute it.",
+  width: 2200,
+  height: 840,
+  lanes: [
+    { id: "creator", label: "Event creator", detail: "Branch / Head Office", y: 0, height: 160 },
+    { id: "system", label: "Application & email", detail: "Validation, state & direct delivery", y: 160, height: 280 },
+    { id: "risk", label: "Head Office Risk", detail: "Review, assign & return", y: 440, height: 200 },
+    { id: "departments", label: "Assigned departments", detail: "Separate workflow per department", y: 640, height: 200 },
+  ],
+  nodes: [
+    { id: "create", title: "Create event", subtitle: "Impact, controls & evidence", lane: "creator", x: 50, y: 46, description: "Enter title, date, type, location, risk sources, impact description, financial and non-financial impact, potential damage, existing controls and effectiveness, actions taken and future recommendations. One optional JPG, PNG or PDF attachment is allowed, up to 6 MB.", technologies: ["Event entry form", "JPG / PNG / PDF", "6 MB attachment limit"], result: "Input is ready for location and attachment validation; no event is saved yet." },
+    { id: "validate", title: "Validate location", subtitle: "Head Office department rule", lane: "system", x: 50, y: 206, description: "For Branch = Head Office, a department is mandatory and must belong to the allowed operational-event departments. For a non-Head Office branch, a Head Office department cannot be selected. Invalid input prevents creation.", technologies: ["Location validation", "Allowed department rules"], result: "Valid location and attachment permit event creation." },
+    { id: "record", title: "Save Pending event", subtitle: "Generate event serial", lane: "system", x: 290, y: 206, description: "Persist the event as Pending with a serial such as OE-2026-00050. This walkthrough uses that serial illustratively. The event remains saved even if the following creation email fails.", technologies: ["Event persistence", "Serial generation"], result: "Event is Pending. Mail delivery is a separate outcome." },
+    { id: "creation-email", title: "Creation email", subtitle: "Resolve recipients & attach file", lane: "system", x: 530, y: 206, description: "Send full event details and the actual optional attachment. Base recipients are creator, active Head Office Risk, active Head Office Operations with View, and CEO with View and Edit. Add eligible active Head Office staff in the selected department when Branch = Head Office; otherwise add eligible staff in the creator's branch. View/Edit permissions use the Operational Incidents item. Exclude invalid addresses and deduplicate case-insensitively; creator is added directly.", technologies: ["Direct email delivery", "Recipient / permission filtering", "Case-insensitive deduplication", "Message-ID"], result: "Creation is the root message for the email thread. Receiving email does not grant application access." },
+    { id: "mail-error", title: "Log delivery failure", subtitle: "Keep the saved operation", lane: "system", x: 290, y: 346, description: "If delivery fails, log the exception without undoing event creation, assignment, action submission or closure. Delivery is direct in the current implementation; no queue or automatic retry is claimed.", technologies: ["Application error logging", "Direct delivery · no queue"], result: "The business operation stays saved; a failed creation email does not imply recipients were notified." },
+    { id: "risk-review", title: "Risk review", subtitle: "Assign actions?", lane: "risk", x: 530, y: 506, kind: "decision", description: "Head Office Risk reviews the event, adds recommendations and decides whether other departments need actions. Without assignments, follow-up can lead from Pending to Closed. With assignments, department-specific work must be completed first.", technologies: ["Risk recommendations", "Event state transitions", "Department assignment"], result: "Choose no assignments, or assign one or more departments." },
+    { id: "assign", title: "Assign departments", subtitle: "Create distinct workflows", lane: "risk", x: 770, y: 506, description: "Assignable departments are IT, Admin, Operation, Finance, Safety and Security, Business Development and Risk. First assignment changes Pending to Under Review and creates a workflow per department. Only newly added departments receive separate request messages; saving existing assignments does not resend them. This example assigns IT and Finance.", technologies: ["Per-department workflows", "New-assignment detection"], result: "Event is Under Review. IT and Finance each have an outstanding action." },
+    { id: "request-email", title: "Request action email", subtitle: "One per new department", lane: "system", x: 770, y: 206, description: "Send event serial, title, assigned department and Risk recommendations to creation recipients plus qualified Head Office staff in the newly assigned department with View and Edit. Each request replies to the creation message. Business Development's current mail-service name mapping is missing; Risk already receives the base mail.", technologies: ["Direct email delivery", "View / Edit recipient rules", "In-Reply-To / References"], result: "Newly assigned departments are requested individually; old assignments are not notified again on unchanged saves." },
+    { id: "action", title: "Submit action", subtitle: "Each assigned department", lane: "departments", x: 1010, y: 706, description: "An employee can submit only for their own assigned department while the event is not Closed. Save action text, author and date, and mark that department's workflow Submitted. Email is sent only when the text actually changes.", technologies: ["Department membership checks", "Submitted workflow state", "Changed-text detection"], result: "That department is Submitted; other departments remain independent." },
+    { id: "action-email", title: "Action success email", subtitle: "Reply to department request", lane: "system", x: 1010, y: 346, description: "Send 'Action has been taken successfully' with serial, event title, department, action text and author. Recipients are the original base recipients plus qualified staff of the acting department. The message replies to that department's assignment message, not another department's thread.", technologies: ["Direct email delivery", "Department-specific email thread", "Changed-text notification"], result: "A changed action is communicated; identical text does not produce another message." },
+    { id: "risk-return", title: "Return with comment", subtitle: "Workflow becomes Rejected", lane: "risk", x: 1250, y: 506, description: "Risk can comment on a department's action. Its workflow becomes Rejected and incomplete, blocking closure until the department revises and resubmits. The current implementation sends no standalone email for this return.", technologies: ["Risk comments", "Rejected workflow state", "No return-email implementation"], result: "The event stays open; the rejected department must submit revised action text." },
+    { id: "revise", title: "Revise action", subtitle: "Change text & resubmit", lane: "departments", x: 1250, y: 706, description: "The assigned department edits its action after Risk's return and submits again. Changed text restores Submitted status and triggers the action-success email through the normal submission path.", technologies: ["Department-scoped editing", "Changed-text detection"], result: "Revised text is ready to resubmit; closure remains blocked until required work is complete." },
+    { id: "closure-input", title: "Assess closure for either route", subtitle: "", lane: "system", x: 1446, y: 296, kind: "junction", description: "Both the unassigned follow-up route and the department-action route use the closure guard.", technologies: ["Closure guard"], result: "Apply the same event closure rules." },
+    { id: "closure-gate", title: "Ready?", subtitle: "All work complete?", lane: "system", x: 1490, y: 206, kind: "decision", description: "Before closure, every assigned department needs non-empty action text, no department workflow may be Rejected, and all required work must be complete. Allowed event transitions are Pending → Under Review, Pending → Closed and Under Review → Closed. With no assignments, follow-up may close directly from Pending.", technologies: ["Closure guard", "Department workflow checks", "Allowed event transitions"], result: "Close only if all required work is complete; otherwise preserve the current open status." },
+    { id: "wait", title: "Closure blocked", subtitle: "Missing / returned actions", lane: "departments", x: 1490, y: 706, description: "A missing action or a Rejected department workflow prevents closing. The event stays open while the remaining department submits or revises its action. This example has IT Submitted and Finance still awaiting action.", technologies: ["Incomplete-work guard", "Department follow-up"], result: "No Closed transition and no closure email. Remaining work must be completed." },
+    { id: "closed", title: "Close event", subtitle: "Lock further edits", lane: "system", x: 1730, y: 206, description: "After the closure guard passes, persist Closed and record the closer for the notification. A Closed event cannot be edited. A closure email is triggered once by the actual transition, not by repeated saves.", technologies: ["Closed-state edit guard", "Transition-based notification"], result: "Event is Closed and cannot be edited; a later mail failure does not reopen it." },
+    { id: "closure-email", title: "Closure email", subtitle: "Once on the transition", lane: "system", x: 1970, y: 206, description: "Notify creator, Head Office Risk, qualified Operations and CEO, qualified original branch/department staff, and qualified staff of every department ever assigned. Include serial, title, Closed and the closer's name. Reply to the creation message; use Message-ID, In-Reply-To and References to keep the chain connected.", technologies: ["Direct email delivery", "Recipient union / deduplication", "Email threading headers"], result: "Closure notification is attempted once for the real transition; delivery failure is logged without undoing Closed." },
+  ],
+  edges: [
+    { id: "validate-input", from: "create", to: "validate", label: "Validate input", points: [[130,114],[130,206]], labelAt: [194,170] },
+    { id: "save-event", from: "validate", to: "record", label: "Valid", points: [[210,240],[290,240]], labelAt: [250,225] },
+    { id: "notify-creation", from: "record", to: "creation-email", label: "Saved", points: [[450,240],[530,240]], labelAt: [490,225] },
+    { id: "risk-review", from: "creation-email", to: "risk-review", label: "Risk follow-up", points: [[610,274],[610,506]], labelAt: [660,450] },
+    { id: "creation-failed", from: "creation-email", to: "mail-error", label: "Delivery fails", kind: "exception", points: [[610,274],[610,300],[370,300],[370,346]], labelAt: [470,300] },
+    { id: "saved-event-review", from: "mail-error", to: "risk-review", label: "Saved event remains available", kind: "exception", points: [[450,380],[490,380],[490,540],[530,540]], labelAt: [417,480] },
+    { id: "assign-yes", from: "risk-review", to: "assign", label: "Yes", points: [[690,540],[770,540]], labelAt: [730,524] },
+    { id: "no-assignments", from: "risk-review", to: "closure-input", label: "No assignments · follow up, then assess closure", points: [[610,574],[610,610],[1450,610],[1450,304]], labelAt: [1030,610] },
+    { id: "request-action", from: "assign", to: "request-email", label: "New departments only", points: [[850,506],[850,274]], labelAt: [850,445] },
+    { id: "department-action", from: "request-email", to: "action", label: "Assigned department acts", points: [[930,240],[970,240],[970,740],[1010,740]], labelAt: [970,670] },
+    { id: "notify-action", from: "action", to: "action-email", label: "Text changed · Submitted", points: [[1090,706],[1090,414]], labelAt: [1090,480] },
+    { id: "assess-closure", from: "action-email", to: "closure-input", label: "Check every assigned workflow", points: [[1090,346],[1090,300],[1446,300]], labelAt: [1270,300] },
+    { id: "check-closure", from: "closure-input", to: "closure-gate", label: "Assess", points: [[1450,296],[1450,240],[1490,240]], labelAt: [1450,215] },
+    { id: "return-action", from: "action-email", to: "risk-return", label: "Risk returns action", kind: "exception", points: [[1170,380],[1330,380],[1330,506]], labelAt: [1280,380] },
+    { id: "revision-needed", from: "risk-return", to: "revise", label: "Rejected · no separate email", kind: "exception", points: [[1330,574],[1330,706]], labelAt: [1330,660] },
+    { id: "resubmit", from: "revise", to: "action", label: "Resubmit", kind: "exception", points: [[1250,740],[1170,740]], labelAt: [1210,720] },
+    { id: "close-no", from: "closure-gate", to: "wait", label: "No · keep event open", kind: "exception", points: [[1570,274],[1570,706]], labelAt: [1634,680] },
+    { id: "continue-work", from: "wait", to: "action", label: "Complete remaining actions", kind: "exception", points: [[1570,774],[1570,810],[1090,810],[1090,774]], labelAt: [1330,810] },
+    { id: "close-yes", from: "closure-gate", to: "closed", label: "Yes", points: [[1650,240],[1730,240]], labelAt: [1690,225] },
+    { id: "notify-closure", from: "closed", to: "closure-email", label: "Transition", points: [[1890,240],[1970,240]], labelAt: [1930,225] },
+  ],
+  paths: [
+    { id: "departments-complete", title: "Assign & complete", summary: "IT and Finance receive separate requests. Both submit actions before the closure guard permits closing.", steps: [...start, ...assign, ...itAction, ...financeAction,
+      { nodeId: "closure-gate", edgeIds: ["assess-closure", "check-closure"], activity: "Application · All assigned actions present; no Rejected workflow" }, ...close] },
+    { id: "no-assignments", title: "No department actions", summary: "Risk follows up without assigning departments. The event can close directly from Pending after closure checks.", steps: [...start,
+      { nodeId: "closure-gate", edgeIds: ["no-assignments", "check-closure"], title: "Risk follow-up needs no departmental actions", activity: "Risk · No department assignments required" }, ...close] },
+    { id: "risk-revision", title: "Risk return & revision", summary: "Risk returns IT's action without a separate email. Changed resubmission notifies again; Finance must also finish.", steps: [...start, ...assign, ...itAction,
+      { nodeId: "risk-return", edgeIds: ["return-action"], context: { Departments: "IT: Rejected · Finance: awaiting" }, activity: "Risk · Returned IT's action with a comment; no separate email sent" },
+      { nodeId: "revise", edgeIds: ["revision-needed"] },
+      { nodeId: "action", edgeIds: ["resubmit"], title: "IT resubmits changed action text", context: { Departments: "IT: Submitted · Finance: awaiting" }, activity: "IT employee · Resubmitted revised action text" },
+      { nodeId: "action-email", edgeIds: ["notify-action"], context: { Email: "Changed IT action notified again" }, activity: "Application · Sent action email for changed IT text" },
+      ...financeAction, { nodeId: "closure-gate", edgeIds: ["assess-closure", "check-closure"] }, ...close] },
+    { id: "closure-blocked", title: "Closure blocked", summary: "IT has submitted but Finance has not. A closure attempt is refused; the event stays Under Review without a closure email.", steps: [...start, ...assign, ...itAction,
+      { nodeId: "closure-gate", edgeIds: ["assess-closure", "check-closure"], title: "Attempt closure with Finance still outstanding" },
+      { nodeId: "wait", edgeIds: ["close-no"], context: { Event: "Under Review", Departments: "IT: Submitted · Finance: awaiting" }, activity: "Application · Refused closure; Finance action is missing" }] },
+    { id: "mail-failure", title: "Mail failure, event saved", summary: "The creation email fails. The error is logged and the Pending event remains available in the application; recipients are not assumed notified.", steps: [...start.slice(0, 3),
+      { nodeId: "creation-email", edgeIds: ["notify-creation"], title: "Attempt creation email", context: { Email: "Creation delivery attempted" } },
+      { nodeId: "mail-error", edgeIds: ["creation-failed"], context: { Email: "Creation failed · error logged", Event: "Pending" }, activity: "Application · Logged delivery failure; saved event retained" },
+      { nodeId: "risk-review", edgeIds: ["saved-event-review"], title: "Saved event can still be reviewed in the application" }] },
+  ],
+};

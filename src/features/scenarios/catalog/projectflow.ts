@@ -1,0 +1,192 @@
+import { defineScenario, step, variant } from "../builders";
+import type { NodeStatus } from "../model";
+
+// Consecutive hops within a narrated step remain ordered on the playback clock.
+function flow(
+  title: string,
+  description: string,
+  hops: (string | [string, boolean])[],
+  nodes: Record<string, NodeStatus> = {},
+  metric = "",
+) {
+  const hopDuration = hops.length > 1 ? 1000 : 2400;
+  return step(title, description, [], {
+    durationMs: Math.max(3000, hops.length * 1000 + 400),
+    nodes,
+    metric,
+    packets: hops.map((hop, index) => ({
+      edgeId: typeof hop === "string" ? hop : hop[0],
+      reverse: typeof hop === "string" ? false : hop[1],
+      tone: "flow",
+      offsetMs: 100 + index * 1000,
+      durationMs: hopDuration,
+    })),
+  });
+}
+
+export const projectFlow = defineScenario(
+  {
+    id: "projectflow-application",
+    title: "ProjectFlow: a complete team workspace",
+    summary: "Sign in, load a project, create a task, and follow its journey into search and live team notifications. A full application with flowing waterfall connections.",
+    category: "Applications",
+    difficulty: "Intermediate",
+    flowStyle: "waterfall",
+    learning: [
+      "Authentication, sessions and protected application requests",
+      "Cached reads and transactional task creation",
+      "Outbox events, background indexing and live notifications",
+      "Immediate responses vs. eventually consistent views",
+    ],
+    variants: [
+      variant("workspace-journey", "From sign-in to team update", [
+        flow(
+          "Open the workspace and sign in",
+          "A team member opens the React application and submits their credentials over HTTPS. Nginx routes the sign-in request to the identity service.",
+          ["browser-request", "identity-route"],
+          { browser: "active", identity: "active" },
+          "Application: ProjectFlow",
+        ),
+        flow(
+          "Verify the account",
+          "The identity service reads the account's password hash and verifies the submitted credentials. PostgreSQL holds accounts, memberships, projects and tasks; raw passwords are never placed in the session cache.",
+          ["account-read", ["account-read", true]],
+          {},
+          "Identity verified",
+        ),
+        flow(
+          "Create a secure session",
+          "The identity service stores an opaque session ID with an expiry in Redis. The response sets an HttpOnly, Secure cookie and returns through Nginx to the browser.",
+          ["session-write", ["identity-route", true], ["browser-request", true]],
+          { identity: "success", redis: "success", browser: "success" },
+          "Signed in · session created",
+        ),
+        flow(
+          "Request the project dashboard",
+          "The browser requests its project dashboard. The gateway forwards the request to the workspace API, which owns project and task operations.",
+          ["browser-request", "workspace-route"],
+          { workspace: "active", browser: "active" },
+          "GET /projects",
+        ),
+        flow(
+          "Validate access and check the cache",
+          "The workspace API resolves the session and checks project membership before serving data. It then checks a user-scoped dashboard cache key so one team's data cannot leak into another team's view.",
+          ["workspace-cache"],
+          { redis: "active" },
+          "Dashboard cache: MISS",
+        ),
+        flow(
+          "Read the authoritative project data",
+          "On a cache miss, the API reads projects and tasks from PostgreSQL, constrained to memberships the signed-in user is allowed to access.",
+          ["task-store", ["task-store", true]],
+          { database: "success" },
+          "Authorized project data loaded",
+        ),
+        flow(
+          "Cache and display the dashboard",
+          "The API populates the scoped cache with a short expiry, then returns the dashboard. The frontend shows the team's project board.",
+          ["workspace-cache", ["workspace-route", true], ["browser-request", true]],
+          { redis: "success", browser: "success", workspace: "success" },
+          "Dashboard ready",
+        ),
+        flow(
+          "Create a task",
+          "The user adds a task to the board. The workspace API validates the input, checks permissions again, and uses an idempotency key to make a repeated submission safe.",
+          ["browser-request", "workspace-route"],
+          { browser: "active", workspace: "active" },
+          "POST /projects/42/tasks",
+        ),
+        flow(
+          "Commit the task and its event together",
+          "A single PostgreSQL transaction saves both the task and a TaskCreated outbox record. Either both commit or neither does; a committed task cannot silently lose its pending event.",
+          ["task-store", ["task-store", true]],
+          { database: "success" },
+          "Transaction committed · task + outbox",
+        ),
+        flow(
+          "Invalidate the dashboard cache",
+          "The workspace API removes the affected team's cached board. Subsequent reads rebuild it from committed data. Versioned keys or additional coordination may be needed to handle concurrent cache fills.",
+          ["workspace-cache"],
+          { redis: "waiting" },
+          "Dashboard cache invalidated",
+        ),
+        flow(
+          "Respond before background work finishes",
+          "The API returns the created task immediately. The user can keep working while search indexing and notifications catch up asynchronously.",
+          [["workspace-route", true], ["browser-request", true]],
+          { browser: "success", workspace: "success" },
+          "201 · Task created",
+        ),
+        flow(
+          "Relay the committed event",
+          "A small outbox relay, grouped with the background worker in this diagram, reads pending outbox records and publishes TaskCreated to RabbitMQ. It marks delivery only after broker confirmation; repeated publication remains possible.",
+          ["outbox-read", ["event-consume", true]],
+          { worker: "active", broker: "active" },
+          "TaskCreated published",
+        ),
+        flow(
+          "Deliver the background job",
+          "RabbitMQ delivers the task event to the worker. The worker deduplicates by event ID and only acknowledges after its required work has succeeded, so retries do not duplicate effects.",
+          ["event-consume"],
+          { worker: "active" },
+          "Background processing",
+        ),
+        flow(
+          "Make the task searchable",
+          "The worker upserts a versioned task document into Elasticsearch. Search is a derived view and can briefly lag behind the transactional project board.",
+          ["search-index"],
+          { search: "success" },
+          "Search projection updated",
+        ),
+        flow(
+          "Notify the connected team",
+          "The worker sends a task update to the realtime service. That service pushes the update over authenticated WebSocket connections for the relevant team only. Disconnected clients recover through a fresh dashboard read.",
+          ["team-event", "live-update"],
+          { realtime: "active", browser: "success" },
+          "Team board updated live",
+        ),
+        flow(
+          "Search for the new task",
+          "A team member searches for the task. The workspace API queries the refreshed index with the same authorization scope used for the board.",
+          ["browser-request", "workspace-route", "task-search"],
+          { workspace: "active", search: "active" },
+          "Scoped task search",
+        ),
+        flow(
+          "Return the result and continue working",
+          "The result returns through the API and gateway to React. Authentication, cached reads, transactional writes, background events, search and realtime delivery have all participated in one application journey.",
+          [["task-search", true], ["workspace-route", true], ["browser-request", true]],
+          { browser: "success", workspace: "success", worker: "success", broker: "success", realtime: "success", search: "success", redis: "idle" },
+          "Task created · indexed · shared with the team",
+        ),
+      ]),
+    ],
+  },
+  [
+    ["browser", "react", "ProjectFlow web", "Project board & task search", 0, 0.5],
+    ["gateway", "nginx", "Application gateway", "HTTPS & request routing", 1, 0.5],
+    ["identity", "nestjs", "Identity service", "Accounts & secure sessions", 2, 0],
+    ["workspace", "nestjs", "Workspace API", "Projects, permissions & tasks", 2, 1],
+    ["redis", "redis", "Sessions & cache", "Scoped keys with expiry", 3, 0],
+    ["database", "postgresql", "Application database", "Accounts, tasks & outbox", 3, 1],
+    ["broker", "rabbitmq", "Task events", "TaskCreated deliveries", 3, 2],
+    ["worker", "worker", "Background worker", "Outbox relay & task jobs", 4, 2],
+    ["search", "elasticsearch", "Task search", "Derived, scoped search view", 4, 0.5],
+    ["realtime", "nodejs", "Realtime service", "Authenticated team channels", 2, 2],
+  ],
+  [
+    ["browser-request", "browser", "gateway", "HTTPS"],
+    ["identity-route", "gateway", "identity", "Sign in"],
+    ["workspace-route", "gateway", "workspace", "Projects & tasks"],
+    ["account-read", "identity", "database", "Verify account", "bottom", "top"],
+    ["session-write", "identity", "redis", "Session + expiry"],
+    ["workspace-cache", "workspace", "redis", "Authorize / cache", "top", "bottom"],
+    ["task-store", "workspace", "database", "Read / commit task"],
+    ["outbox-read", "database", "worker", "Pending outbox", "bottom", "top"],
+    ["event-consume", "broker", "worker", "Publish / deliver"],
+    ["search-index", "worker", "search", "Upsert task", "top", "bottom"],
+    ["task-search", "workspace", "search", "Authorized search", "top", "left"],
+    ["team-event", "worker", "realtime", "Team task update", "top", "top"],
+    ["live-update", "realtime", "browser", "WebSocket update", "left", "bottom"],
+  ],
+);
