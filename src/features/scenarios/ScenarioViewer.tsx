@@ -5,6 +5,7 @@ import { SiteHeader } from "../../components/SiteHeader";
 import type { Scenario } from "./model";
 import { findPortfolioProject } from "./portfolio";
 import { WorkflowPlayer } from "./workflow/WorkflowPlayer";
+import { WorkflowTechnology } from "./workflow/WorkflowTechnology";
 import { CaseStudyDetails } from "./CaseStudyDetails";
 
 export default function ScenarioViewer({ scenario, variantId }: { scenario: Scenario; variantId?: string | null }) {
@@ -18,7 +19,7 @@ export default function ScenarioViewer({ scenario, variantId }: { scenario: Scen
     <main className="viewer-main" id="main-content">
       <nav className="scenario-breadcrumb" aria-label="Breadcrumb"><AppLink href="/">Projects</AppLink><span>/</span><span>{study.title}</span></nav>
       <header className="viewer-title-row"><div><span className="section-eyebrow">PROJECT WORKFLOW · {study.context}</span><h1>{study.title}</h1><p>{study.subtitle}</p></div><AppLink href={`/sandbox?template=${study.id}`} className="site-button secondary"><Copy size={16} />Open architecture in Sandbox</AppLink></header>
-      <div className="wf-project-stack" aria-label="Project technologies and mechanisms">{study.technologies.map(tech => <span key={tech}>{tech}</span>)}</div>
+      <div className="wf-project-stack" aria-label="Project technologies and mechanisms">{study.technologies.map(tech => <WorkflowTechnology key={tech} label={tech} />)}</div>
       <div className="wf-journey-heading"><div><h2>One workflow. Different journeys.</h2><p>The entire selected route is highlighted immediately. Play to follow its actions.</p></div><a href="#project-background" onClick={() => setBackgroundOpen(true)}>Project background & decisions ↓</a></div>
       <div className="wf-path-tabs" role="group" aria-label="Choose a journey">{workflow.paths.map(item => <button key={item.id} aria-pressed={path.id === item.id} onClick={() => navigate(`/scenarios/${study.id}?path=${item.id}`)}>{item.title}</button>)}</div>
       <WorkflowPlayer key={`${study.id}-${path.id}`} workflow={workflow} path={path} />

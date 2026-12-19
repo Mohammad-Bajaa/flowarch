@@ -17,6 +17,7 @@
 .project-card-body h3 { font-size: 25px; letter-spacing: -.02em; margin: 12px 0; }
 .project-card-body > p { font-size: 14px; color: var(--muted); line-height: 1.8; margin-bottom: 22px; }
 .project-card-tech, .wf-project-stack, .wf-tech-tags { display: flex; flex-wrap: wrap; gap: 7px; }
+.wf-technology { display: inline-flex; align-items: center; gap: 6px; }
 .project-card-tech > span, .wf-project-stack > span, .wf-tech-tags > span { border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-size: 11px; }
 .project-card-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; border-top: 1px solid var(--line); margin-top: 24px; padding-top: 20px; font-size: 12px; }
 .project-card-footer > span { color: var(--muted); }
@@ -72,6 +73,8 @@
 .wf-node.on-route { border-color: var(--purple); }
 .wf-node.on-route:not(.decision) { background: var(--purple-soft); }
 .wf-node.current:not(.decision) { background: var(--purple-soft); }
+.wf-node-logos { display: flex; align-items: center; gap: .5em; }
+.wf-node-logos:empty { display: none; }
 .wf-node.decision { background: transparent; border: 0; box-shadow: none; gap: 2px; }
 .wf-node.decision.selected strong { color: var(--purple); }
 .wf-diamond { fill: var(--surface); stroke: var(--scene-edge); stroke-width: 1.5; }
@@ -79,6 +82,11 @@
 .wf-diamond.selected { fill: var(--purple-soft); stroke: var(--purple); stroke-width: 2; }
 .wf-junction { position: absolute; border-radius: 50%; background: var(--scene-edge); }
 .wf-junction.on-route { background: var(--purple); }
+.wf-canvas :is(.wf-link, .wf-node, .wf-diamond, .wf-junction) { transition: opacity 160ms ease; }
+.wf-canvas :is(.wf-link, .wf-node, .wf-diamond, .wf-junction):not(.on-route) { opacity: .3; }
+@media (prefers-reduced-motion: reduce) {
+  .wf-canvas :is(.wf-link, .wf-node, .wf-diamond, .wf-junction) { transition: none; }
+}
 .wf-node.flow-endpoint:not(.decision), .wf-junction.flow-endpoint {
   box-shadow: 0 0 0 1px var(--purple), 0 0 15px color-mix(in srgb, var(--purple) 35%, transparent);
 }

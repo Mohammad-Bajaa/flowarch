@@ -7,12 +7,14 @@ export function usePlayback(variant: ScenarioVariant) {
   const [timeMs, setTimeMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [pausedStep, setPausedStep] = useState<number | undefined>(0);
   const clock = useRef(0);
   const seek = useCallback(
     (time: number) => {
       clock.current = Math.min(duration, Math.max(0, time));
       setTimeMs(clock.current);
       setPlaying(false);
+      setPausedStep(undefined);
     },
     [duration],
   );
@@ -49,27 +51,27 @@ export function usePlayback(variant: ScenarioVariant) {
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [duration, playing, speed]);
-  const frame = evaluateTimeline(variant, timeMs);
+  const frame = evaluateTimeline(variant, timeMs, pausedStep);
   const toggle = useCallback(() => {
     if (clock.current >= duration) {
       clock.current = 0;
       setTimeMs(0);
     }
+    setPausedStep(undefined);
     setPlaying((value) => !value);
   }, [duration]);
   const restart = useCallback(() => {
     clock.current = 0;
     setTimeMs(0);
     setPlaying(false);
+    setPausedStep(0);
   }, []);
   const goToStep = useCallback(
-    (index: number) =>
-      seek(
-        stepStart(
-          variant,
-          Math.min(variant.steps.length - 1, Math.max(0, index)),
-        ),
-      ),
+    (index: number) => {
+      const step = Math.min(variant.steps.length - 1, Math.max(0, index));
+      seek(stepStart(variant, step));
+      setPausedStep(step);
+    },
     [seek, variant],
   );
   return { frame, playing, speed, setSpeed, seek, toggle, restart, goToStep };

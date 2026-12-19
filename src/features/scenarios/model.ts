@@ -26,7 +26,7 @@ export const packetSchema = z.object({
 export const stepSchema = z.object({
   title: z.string().min(1),
   description: z.string().min(1),
-  durationMs: z.number().int().positive(),
+  durationMs: z.number().int().nonnegative(),
   packets: z.array(packetSchema),
   nodeStates: z.record(z.string(), nodeStatusSchema),
   metric: z.string(),

@@ -3,6 +3,7 @@ import { ArrowRight, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucid
 import { usePlayback } from "../../playback/usePlayback";
 import { workflowTimeline, type WorkflowDefinition, type WorkflowPath } from "./model";
 import { WorkflowDiagram } from "./WorkflowDiagram";
+import { WorkflowTechnology } from "./WorkflowTechnology";
 
 const timeLabel = (time: number) => `${Math.floor(time / 60000)}:${String(Math.floor(time / 1000) % 60).padStart(2, "0")}`;
 
@@ -26,7 +27,7 @@ export function WorkflowPlayer({ workflow, path }: { workflow: WorkflowDefinitio
       <div className="wf-transport">
         <button aria-label="Restart journey" onClick={() => follow(restart)}><RotateCcw size={17} /></button>
         <button aria-label="Previous step" disabled={frame.stepIndex === 0} onClick={() => follow(() => goToStep(frame.stepIndex - 1))}><SkipBack size={17} /></button>
-        <button className="wf-play" onClick={() => follow(toggle)}>{playing ? <Pause size={17} /> : <Play size={17} />}{playing ? "Pause" : frame.finished ? "Replay journey" : "Play journey"}</button>
+        <button className="wf-play" disabled={frame.durationMs === 0} onClick={() => follow(toggle)}>{playing ? <Pause size={17} /> : <Play size={17} />}{playing ? "Pause" : frame.finished ? "Replay journey" : "Play journey"}</button>
         <button aria-label="Next step" disabled={frame.stepIndex === path.steps.length - 1} onClick={() => follow(() => goToStep(frame.stepIndex + 1))}><SkipForward size={17} /></button>
       </div>
       <span className="wf-time">{timeLabel(frame.timeMs)}</span>
@@ -39,7 +40,7 @@ export function WorkflowPlayer({ workflow, path }: { workflow: WorkflowDefinitio
       <section className="wf-inspector" aria-labelledby="action-heading">
         <div className="wf-inspector-top"><span className="case-label">{inspectedId ? "SELECTED ACTION" : "CURRENT ACTION"} · {lane.label}</span>{inspectedId && <button onClick={() => setInspectedId(null)}>Follow journey</button>}</div>
         <h2 id="action-heading">{selected.title}</h2><p>{selected.description}</p>
-        <span className="case-label">USED IN THIS ACTION</span><div className="wf-tech-tags">{selected.technologies.map(technology => <span key={technology}>{technology}</span>)}</div>
+        <span className="case-label">USED IN THIS ACTION</span><div className="wf-tech-tags">{selected.technologies.map(technology => <WorkflowTechnology key={technology} label={technology} />)}</div>
         <div className="wf-action-result"><ArrowRight size={16} /><p>{selected.result}</p></div>
       </section>
       <section className="wf-state" aria-label="Illustrative current record state"><span className="case-label">{workflow.recordLabel}</span><dl>{Object.entries(frame.context).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><p>{workflow.stateNote}</p></section>

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { Maximize2, Minus, Plus } from "lucide-react";
 import type { WorkflowDefinition } from "./model";
+import { WorkflowNodeLogos } from "./WorkflowTechnology";
 
 export function WorkflowDiagram({ workflow, selectedId, activeNodeId, activeEdges, routeEdges, routeNodes, progress, onSelect }: {
   workflow: WorkflowDefinition;
@@ -40,7 +41,7 @@ export function WorkflowDiagram({ workflow, selectedId, activeNodeId, activeEdge
             </defs>
             {workflow.lanes.map(lane => <rect key={lane.id} className={`wf-lane wf-lane-${lane.id}`} x={0} y={lane.y} width={workflow.width} height={lane.height} />)}
             {workflow.nodes.filter(node => node.kind === "decision").map(node => <polygon key={node.id} className={`wf-diamond${routeNodes.includes(node.id) ? " on-route" : ""}${selectedId === node.id ? " selected" : ""}${flowNodes.has(node.id) ? " flow-endpoint" : ""}`} points={`${node.x+80},${node.y} ${node.x+160},${node.y+34} ${node.x+80},${node.y+68} ${node.x},${node.y+34}`} />)}
-            {workflow.edges.map(edge => {
+            {[...workflow.edges].sort((a, b) => Number(routeEdges.includes(a.id)) - Number(routeEdges.includes(b.id))).map(edge => {
               const active = activeEdges.includes(edge.id);
               const path = edge.points.map(([x, y], index) => `${index ? "L" : "M"} ${x} ${y}`).join(" ");
               return <g key={edge.id} className={`wf-link ${edge.kind ?? "sequence"}${routeEdges.includes(edge.id) ? " on-route" : ""}${active ? " active" : ""}`}>
@@ -54,7 +55,9 @@ export function WorkflowDiagram({ workflow, selectedId, activeNodeId, activeEdge
           </svg>
           {workflow.nodes.map(node => node.kind === "junction" ? <span key={node.id} className={`wf-junction${routeNodes.includes(node.id) ? " on-route" : ""}${flowNodes.has(node.id) ? " flow-endpoint" : ""}`} style={{ left: node.x / workflow.width * 100 + "%", top: node.y / workflow.height * 100 + "%", width: 8 * zoom, height: 8 * zoom }} title={node.title} /> :
             <button key={node.id} className={`wf-node ${node.kind ?? "action"}${routeNodes.includes(node.id) ? " on-route" : ""}${selectedId === node.id ? " selected" : ""}${activeNodeId === node.id ? " current" : ""}${flowNodes.has(node.id) ? " flow-endpoint" : ""}`} style={{ left: node.x * zoom, top: node.y * zoom, width: 160 * zoom, height: 68 * zoom, fontSize: 13 * zoom }} onClick={() => onSelect(node.id)} aria-pressed={selectedId === node.id} aria-label={`${node.title}. ${workflow.lanes.find(lane => lane.id === node.lane)?.label}.${flowNodes.has(node.id) ? " Current flow endpoint." : ""} Show implementation details.`}>
-              <strong>{node.title}</strong><span style={{ fontSize: 10 * zoom }}>{node.subtitle}</span>
+              <strong>{node.title}</strong>
+              {workflow.showNodeLogos && <WorkflowNodeLogos labels={node.technologies} size={15 * zoom} />}
+              {node.subtitle && <span style={{ fontSize: 10 * zoom }}>{node.subtitle}</span>}
             </button>)}
         </div>
       </div>

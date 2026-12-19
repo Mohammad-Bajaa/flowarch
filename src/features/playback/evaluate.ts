@@ -22,6 +22,7 @@ export interface PlaybackFrame {
 export function evaluateTimeline(
   variant: ScenarioVariant,
   requestedTime: number,
+  atStep?: number,
 ): PlaybackFrame {
   const durationMs = durationOf(variant);
   const timeMs = Number.isFinite(requestedTime)
@@ -31,7 +32,7 @@ export function evaluateTimeline(
   let stepIndex = 0;
   let start = 0;
   while (
-    stepIndex < variant.steps.length - 1 &&
+    stepIndex < (atStep ?? variant.steps.length - 1) &&
     timeMs >= start + variant.steps[stepIndex].durationMs
   )
     start += variant.steps[stepIndex++].durationMs;
@@ -57,7 +58,7 @@ export function evaluateTimeline(
     timeMs,
     durationMs,
     stepIndex,
-    stepProgress: Math.min(1, elapsed / step.durationMs),
+    stepProgress: step.durationMs === 0 ? 1 : Math.min(1, elapsed / step.durationMs),
     finished,
     nodeStates,
     context,

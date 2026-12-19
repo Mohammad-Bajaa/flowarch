@@ -36,6 +36,7 @@ export interface WorkflowPath {
   steps: WorkflowStep[];
 }
 export interface WorkflowDefinition {
+  showNodeLogos?: boolean;
   serviceBrand?: BrandId;
   brandedLanes?: string[];
   title: string;
@@ -59,7 +60,7 @@ export function workflowTimeline(workflow: WorkflowDefinition, path: WorkflowPat
       return {
         title: step.title ?? node.title,
         description: node.description,
-        durationMs: 3600,
+        durationMs: step.edgeIds.length > 0 ? 1800 : 0,
         packets: [],
         nodeStates: {},
         metric: "",
